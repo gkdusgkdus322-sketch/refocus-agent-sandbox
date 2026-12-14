@@ -1,0 +1,151 @@
+package com.refocus.timer
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class FocusTimerUiState(
+    val remainingSeconds: Int = FocusTimerViewModel.DEFAULT_DURATION_SECONDS,
+    val isRunning: Boolean = false,
+    val isPaused: Boolean = false,
+    val completedSessionsToday: Int = 0
+)
+
+class FocusTimerViewModel @JvmOverloads constructor(
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val timeProvider: () -> Long = { System.currentTimeMillis() }
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(FocusTimerUiState())
+    val uiState: StateFlow<FocusTimerUiState> = _uiState.asStateFlow()
+
+    private var tickerJob: Job? = null
+
+    init {
+        restoreState()
+    }
+
+    private fun restoreState() {
+        val savedRemaining = savedStateHandle.get<Int>(KEY_REMAINING_SECONDS) ?: DEFAULT_DURATION_SECONDS
+        val savedIsPaused = savedStateHandle.get<Boolean>(KEY_IS_PAUSED) ?: false
+        val savedTargetEndEpochMs = savedStateHandle.get<Long>(KEY_TARGET_END_EPOCH_MS) ?: 0L
+        val savedCompletedSessions = savedStateHandle.get<Int>(KEY_COMPLETED_SESSIONS_TODAY) ?: 0
+
+        if (!savedIsPaused && savedTargetEndEpochMs > 0L) {
+            val remainingMs = savedTargetEndEpochMs - timeProvider()
+            if (remainingMs > 0L) {
+                val recalculatedSeconds = ((remainingMs + 999L) / 1_000L).toInt().coerceAtLeast(1)
+                savedStateHandle[KEY_REMAINING_SECONDS] = recalculatedSeconds
+                savedStateHandle[KEY_IS_PAUSED] = false
+                _uiState.value = FocusTimerUiState(
+                    remainingSeconds = recalculatedSeconds,
+                    isRunning = true,
+                    isPaused = false,
+                    completedSessionsToday = savedCompletedSessions
+                )
+                startTicker()
+            } else {
+                val updatedCompleted = savedCompletedSessions + 1
+                savedStateHandle[KEY_REMAINING_SECONDS] = 0
+                savedStateHandle[KEY_IS_PAUSED] = false
+                savedStateHandle[KEY_TARGET_END_EPOCH_MS] = 0L
+                savedStateHandle[KEY_COMPLETED_SESSIONS_TODAY] = updatedCompleted
+                _uiState.value = FocusTimerUiState(
+                    remainingSeconds = 0,
+                    isRunning = false,
+                    isPaused = false,
+                    completedSessionsToday = updatedCompleted
+                )
+            }
+        } else {
+            _uiState.value = FocusTimerUiState(
+                remainingSeconds = savedRemaining.coerceAtLeast(0),
+                isRunning = false,
+                isPaused = savedIsPaused,
+                completedSessionsToday = savedCompletedSessions
+            )
+        }
+    }
+
+    fun startOrResume() {
+        val current = _uiState.value
+        if (current.isRunning || current.remainingSeconds <= 0) return
+
+        val targetEndEpochMs = timeProvider() + current.remainingSeconds * 1_000L
+        savedStateHandle[KEY_REMAINING_SECONDS] = current.remainingSeconds
+        savedStateHandle[KEY_IS_PAUSED] = false
+        savedStateHandle[KEY_TARGET_END_EPOCH_MS] = targetEndEpochMs
+
+        _uiState.update { it.copy(isRunning = true, isPaused = false) }
+        startTicker()
+    }
+
+    private fun startTicker() {
+        tickerJob?.cancel()
+        tickerJob = viewModelScope.launch {
+            while (_uiState.value.remainingSeconds > 0 && _uiState.value.isRunning) {
+                delay(1_000L)
+                var completed = false
+                _uiState.update { state ->
+                    if (!state.isRunning) return@update state
+                    val next = (state.remainingSeconds - 1).coerceAtLeast(0)
+                    completed = next == 0
+                    state.copy(
+                        remainingSeconds = next,
+                        isRunning = next > 0,
+                        isPaused = false,
+                        completedSessionsToday = if (completed) {
+                            state.completedSessionsToday + 1
+                        } else {
+                            state.completedSessionsToday
+                        }
+                    )
+                }
+                val updated = _uiState.value
+                savedStateHandle[KEY_REMAINING_SECONDS] = updated.remainingSeconds
+                savedStateHandle[KEY_IS_PAUSED] = updated.isPaused
+                if (completed || !updated.isRunning) {
+                    savedStateHandle[KEY_TARGET_END_EPOCH_MS] = 0L
+                    savedStateHandle[KEY_COMPLETED_SESSIONS_TODAY] = updated.completedSessionsToday
+                }
+            }
+        }
+    }
+
+    fun pause() {
+        tickerJob?.cancel()
+        tickerJob = null
+        val remaining = _uiState.value.remainingSeconds
+        savedStateHandle[KEY_REMAINING_SECONDS] = remaining
+        savedStateHandle[KEY_IS_PAUSED] = true
+        savedStateHandle[KEY_TARGET_END_EPOCH_MS] = 0L
+        _uiState.update { it.copy(isRunning = false, isPaused = true) }
+    }
+
+    fun reset(durationSeconds: Int = DEFAULT_DURATION_SECONDS) {
+        tickerJob?.cancel()
+        tickerJob = null
+        val safeDuration = durationSeconds.coerceAtLeast(0)
+        savedStateHandle[KEY_REMAINING_SECONDS] = safeDuration
+        savedStateHandle[KEY_IS_PAUSED] = false
+        savedStateHandle[KEY_TARGET_END_EPOCH_MS] = 0L
+        _uiState.update {
+            it.copy(remainingSeconds = safeDuration, isRunning = false, isPaused = false)
+        }
+    }
+
+    companion object {
+        const val DEFAULT_DURATION_SECONDS = 25 * 60
+        const val KEY_REMAINING_SECONDS = "remainingSeconds"
+        const val KEY_IS_PAUSED = "isPaused"
+        const val KEY_TARGET_END_EPOCH_MS = "targetEndEpochMs"
+        const val KEY_COMPLETED_SESSIONS_TODAY = "completedSessionsToday"
+    }
+}
