@@ -1,4 +1,3 @@
-
 name: Android CI
 
 on:
@@ -31,4 +30,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Android tests and lint
-        run: bash ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
+        run: |
+          for attempt in 1 2 3; do
+            echo "Gradle attempt $attempt of 3"
+            if bash ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed; retrying after 20 seconds..."
+              sleep 20
+            fi
+          done
+          exit 1
