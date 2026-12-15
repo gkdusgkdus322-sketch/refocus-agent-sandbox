@@ -36,9 +36,108 @@ class FocusTimerViewModelTest {
         val vm = FocusTimerViewModel()
         val state = vm.uiState.value
         assertEquals(FocusTimerViewModel.DEFAULT_DURATION_SECONDS, state.remainingSeconds)
+        assertEquals(FocusTimerViewModel.PRESET_25_MINUTES_SECONDS, state.selectedPresetSeconds)
         assertFalse(state.isRunning)
         assertFalse(state.isPaused)
         assertEquals(0, state.completedSessionsToday)
+    }
+
+    @Test
+    fun selectingPresetsUpdatesDurationAndSelectedPresetState() {
+        val vm = FocusTimerViewModel()
+
+        vm.selectPreset(FocusTimerViewModel.PRESET_15_MINUTES_SECONDS)
+        assertEquals(900, vm.uiState.value.remainingSeconds)
+        assertEquals(900, vm.uiState.value.selectedPresetSeconds)
+        assertFalse(vm.uiState.value.isRunning)
+        assertFalse(vm.uiState.value.isPaused)
+
+        vm.selectPreset(FocusTimerViewModel.PRESET_45_MINUTES_SECONDS)
+        assertEquals(2700, vm.uiState.value.remainingSeconds)
+        assertEquals(2700, vm.uiState.value.selectedPresetSeconds)
+        assertFalse(vm.uiState.value.isRunning)
+        assertFalse(vm.uiState.value.isPaused)
+
+        vm.selectPreset(FocusTimerViewModel.PRESET_25_MINUTES_SECONDS)
+        assertEquals(1500, vm.uiState.value.remainingSeconds)
+        assertEquals(1500, vm.uiState.value.selectedPresetSeconds)
+        assertFalse(vm.uiState.value.isRunning)
+        assertFalse(vm.uiState.value.isPaused)
+    }
+
+    @Test
+    fun selectPresetIsIgnoredWhileTimerIsRunning() = runTest(testDispatcher) {
+        val vm = FocusTimerViewModel()
+        vm.startOrResume()
+        advanceTimeBy(5_000L)
+        runCurrent()
+
+        assertTrue(vm.uiState.value.isRunning)
+        assertEquals(1495, vm.uiState.value.remainingSeconds)
+        assertEquals(FocusTimerViewModel.PRESET_25_MINUTES_SECONDS, vm.uiState.value.selectedPresetSeconds)
+
+        vm.selectPreset(FocusTimerViewModel.PRESET_15_MINUTES_SECONDS)
+        assertTrue(vm.uiState.value.isRunning)
+        assertEquals(1495, vm.uiState.value.remainingSeconds)
+        assertEquals(FocusTimerViewModel.PRESET_25_MINUTES_SECONDS, vm.uiState.value.selectedPresetSeconds)
+
+        vm.selectPreset(FocusTimerViewModel.PRESET_45_MINUTES_SECONDS)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertTrue(vm.uiState.value.isRunning)
+        assertEquals(1493, vm.uiState.value.remainingSeconds)
+        assertEquals(FocusTimerViewModel.PRESET_25_MINUTES_SECONDS, vm.uiState.value.selectedPresetSeconds)
+
+        vm.pause()
+    }
+
+    @Test
+    fun selectPresetWhenPausedClearsPausedStateAndDefaultResetUsesSelectedPreset() = runTest(testDispatcher) {
+        val vm = FocusTimerViewModel()
+        vm.startOrResume()
+        advanceTimeBy(10_000L)
+        runCurrent()
+        vm.pause()
+
+        assertTrue(vm.uiState.value.isPaused)
+        vm.selectPreset(FocusPreset.SHORT)
+        assertEquals(900, vm.uiState.value.selectedPresetSeconds)
+        assertEquals(900, vm.uiState.value.remainingSeconds)
+        assertFalse(vm.uiState.value.isRunning)
+        assertFalse(vm.uiState.value.isPaused)
+
+        vm.startOrResume()
+        advanceTimeBy(5_000L)
+        runCurrent()
+        vm.pause()
+        assertEquals(895, vm.uiState.value.remainingSeconds)
+
+        vm.reset()
+        assertEquals(900, vm.uiState.value.remainingSeconds)
+        assertEquals(900, vm.uiState.value.selectedPresetSeconds)
+        assertFalse(vm.uiState.value.isRunning)
+        assertFalse(vm.uiState.value.isPaused)
+    }
+
+    @Test
+    fun selectPresetPreservesCompletedSessionsAndPersistsAcrossProcessDeath() = runTest(testDispatcher) {
+        val initialHandle = SavedStateHandle()
+        val vm1 = FocusTimerViewModel(initialHandle)
+        vm1.reset(1)
+        vm1.startOrResume()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(1, vm1.uiState.value.completedSessionsToday)
+
+        vm1.selectPreset(FocusPreset.LONG)
+        assertEquals(1, vm1.uiState.value.completedSessionsToday)
+        assertEquals(2700, vm1.uiState.value.selectedPresetSeconds)
+        assertEquals(2700, vm1.uiState.value.remainingSeconds)
+
+        val vm2 = FocusTimerViewModel(snapshotHandle(initialHandle))
+        assertEquals(1, vm2.uiState.value.completedSessionsToday)
+        assertEquals(2700, vm2.uiState.value.selectedPresetSeconds)
+        assertEquals(2700, vm2.uiState.value.remainingSeconds)
     }
 
     @Test
