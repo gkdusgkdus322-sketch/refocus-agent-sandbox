@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'agent/**'
+      - main
   pull_request:
     branches:
       - main
