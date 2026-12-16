@@ -11,11 +11,25 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class FocusPreset(val durationSeconds: Int, val label: String) {
+    SHORT(FocusTimerViewModel.PRESET_15_MINUTES_SECONDS, "15m"),
+    STANDARD(FocusTimerViewModel.PRESET_25_MINUTES_SECONDS, "25m"),
+    LONG(FocusTimerViewModel.PRESET_45_MINUTES_SECONDS, "45m");
+
+    companion object {
+        val DEFAULT: FocusPreset = STANDARD
+
+        fun fromDurationSeconds(durationSeconds: Int): FocusPreset? =
+            entries.firstOrNull { it.durationSeconds == durationSeconds }
+    }
+}
+
 data class FocusTimerUiState(
     val remainingSeconds: Int = FocusTimerViewModel.DEFAULT_DURATION_SECONDS,
     val isRunning: Boolean = false,
     val isPaused: Boolean = false,
-    val completedSessionsToday: Int = 0
+    val completedSessionsToday: Int = 0,
+    val selectedPresetSeconds: Int = FocusTimerViewModel.DEFAULT_DURATION_SECONDS
 )
 
 class FocusTimerViewModel @JvmOverloads constructor(
@@ -33,7 +47,10 @@ class FocusTimerViewModel @JvmOverloads constructor(
     }
 
     private fun restoreState() {
-        val savedRemaining = savedStateHandle.get<Int>(KEY_REMAINING_SECONDS) ?: DEFAULT_DURATION_SECONDS
+        val savedSelectedPreset = savedStateHandle.get<Int>(KEY_SELECTED_PRESET_SECONDS)
+            ?.takeIf { FocusPreset.fromDurationSeconds(it) != null }
+            ?: DEFAULT_DURATION_SECONDS
+        val savedRemaining = savedStateHandle.get<Int>(KEY_REMAINING_SECONDS) ?: savedSelectedPreset
         val savedIsPaused = savedStateHandle.get<Boolean>(KEY_IS_PAUSED) ?: false
         val savedTargetEndEpochMs = savedStateHandle.get<Long>(KEY_TARGET_END_EPOCH_MS) ?: 0L
         val savedCompletedSessions = savedStateHandle.get<Int>(KEY_COMPLETED_SESSIONS_TODAY) ?: 0
@@ -48,7 +65,8 @@ class FocusTimerViewModel @JvmOverloads constructor(
                     remainingSeconds = recalculatedSeconds,
                     isRunning = true,
                     isPaused = false,
-                    completedSessionsToday = savedCompletedSessions
+                    completedSessionsToday = savedCompletedSessions,
+                    selectedPresetSeconds = savedSelectedPreset
                 )
                 startTicker()
             } else {
@@ -61,7 +79,8 @@ class FocusTimerViewModel @JvmOverloads constructor(
                     remainingSeconds = 0,
                     isRunning = false,
                     isPaused = false,
-                    completedSessionsToday = updatedCompleted
+                    completedSessionsToday = updatedCompleted,
+                    selectedPresetSeconds = savedSelectedPreset
                 )
             }
         } else {
@@ -69,9 +88,23 @@ class FocusTimerViewModel @JvmOverloads constructor(
                 remainingSeconds = savedRemaining.coerceAtLeast(0),
                 isRunning = false,
                 isPaused = savedIsPaused,
-                completedSessionsToday = savedCompletedSessions
+                completedSessionsToday = savedCompletedSessions,
+                selectedPresetSeconds = savedSelectedPreset
             )
         }
+    }
+
+    fun selectPreset(preset: FocusPreset) {
+        selectPreset(preset.durationSeconds)
+    }
+
+    fun selectPreset(durationSeconds: Int) {
+        if (_uiState.value.isRunning) return
+        val preset = FocusPreset.fromDurationSeconds(durationSeconds) ?: return
+
+        savedStateHandle[KEY_SELECTED_PRESET_SECONDS] = preset.durationSeconds
+        _uiState.update { it.copy(selectedPresetSeconds = preset.durationSeconds) }
+        reset(preset.durationSeconds)
     }
 
     fun startOrResume() {
@@ -129,7 +162,7 @@ class FocusTimerViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(isRunning = false, isPaused = true) }
     }
 
-    fun reset(durationSeconds: Int = DEFAULT_DURATION_SECONDS) {
+    fun reset(durationSeconds: Int = _uiState.value.selectedPresetSeconds) {
         tickerJob?.cancel()
         tickerJob = null
         val safeDuration = durationSeconds.coerceAtLeast(0)
@@ -142,10 +175,14 @@ class FocusTimerViewModel @JvmOverloads constructor(
     }
 
     companion object {
-        const val DEFAULT_DURATION_SECONDS = 25 * 60
+        const val PRESET_15_MINUTES_SECONDS = 15 * 60
+        const val PRESET_25_MINUTES_SECONDS = 25 * 60
+        const val PRESET_45_MINUTES_SECONDS = 45 * 60
+        const val DEFAULT_DURATION_SECONDS = PRESET_25_MINUTES_SECONDS
         const val KEY_REMAINING_SECONDS = "remainingSeconds"
         const val KEY_IS_PAUSED = "isPaused"
         const val KEY_TARGET_END_EPOCH_MS = "targetEndEpochMs"
         const val KEY_COMPLETED_SESSIONS_TODAY = "completedSessionsToday"
+        const val KEY_SELECTED_PRESET_SECONDS = "selectedPresetSeconds"
     }
 }
