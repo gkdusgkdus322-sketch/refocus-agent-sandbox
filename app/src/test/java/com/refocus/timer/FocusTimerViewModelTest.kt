@@ -1,6 +1,7 @@
 package com.refocus.timer
 
 import androidx.lifecycle.SavedStateHandle
+import com.refocus.service.ForegroundServiceStartResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -438,6 +439,82 @@ class FocusTimerViewModelTest {
         assertEquals("Reset", FocusTimerAccessibility.RESET_BUTTON_LABEL)
         assertEquals("Reset focus timer", FocusTimerAccessibility.RESET_CONTENT_DESCRIPTION)
         assertEquals("Remaining focus time 25:00", FocusTimerAccessibility.timerDisplayContentDescription("25:00"))
+    }
+
+    @Test
+    fun backgroundRestrictionMarksServiceNotRunningAndAllowsSafeRetryWithoutStoppingTimer() = runTest(testDispatcher) {
+        val vm = FocusTimerViewModel()
+        vm.reset(60)
+        vm.startOrResume()
+
+        vm.onForegroundServiceStartResult(ForegroundServiceStartResult.STOPPED_BACKGROUND_RESTRICTION)
+        val failedState = vm.uiState.value
+        assertTrue(failedState.isRunning)
+        assertFalse(failedState.isForegroundServiceRunning)
+        assertTrue(failedState.canRetryForegroundService)
+        assertTrue(failedState.serviceStatusMessage != null)
+
+        // Timer continues progressing cleanly once per second (no duplicate or killed ticker)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(58, vm.uiState.value.remainingSeconds)
+
+        // Retry succeeds after user returns to the app
+        var retryCalls = 0
+        val retried = vm.retryForegroundService {
+            retryCalls += 1
+            ForegroundServiceStartResult.STARTED_VISIBLE
+        }
+        assertTrue(retried)
+        assertEquals(1, retryCalls)
+        assertTrue(vm.uiState.value.isForegroundServiceRunning)
+        assertFalse(vm.uiState.value.canRetryForegroundService)
+        assertEquals(null, vm.uiState.value.serviceStatusMessage)
+
+        // Retrying again while service is already running is a safe no-op
+        val secondRetry = vm.retryForegroundService {
+            retryCalls += 1
+            ForegroundServiceStartResult.STARTED_VISIBLE
+        }
+        assertFalse(secondRetry)
+        assertEquals(1, retryCalls)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(56, vm.uiState.value.remainingSeconds)
+        vm.pause()
+    }
+
+    @Test
+    fun notificationSuppressedStateStaysDistinctFromServiceFailureStates() {
+        val vm = FocusTimerViewModel()
+        vm.onForegroundServiceStartResult(ForegroundServiceStartResult.STARTED_NOTIFICATION_SUPPRESSED)
+        assertTrue(vm.uiState.value.isForegroundServiceRunning)
+        assertFalse(vm.uiState.value.canRetryForegroundService)
+        assertTrue(vm.uiState.value.serviceStatusMessage != null)
+
+        vm.onForegroundServiceStartResult(ForegroundServiceStartResult.STOPPED_SECURITY_EXCEPTION)
+        assertFalse(vm.uiState.value.isForegroundServiceRunning)
+        assertTrue(vm.uiState.value.canRetryForegroundService)
+        assertTrue(vm.uiState.value.serviceStatusMessage!!.contains("permission", ignoreCase = true))
+
+        // Pausing or resetting clears stale service error messages
+        vm.pause()
+        assertFalse(vm.uiState.value.isForegroundServiceRunning)
+        assertFalse(vm.uiState.value.canRetryForegroundService)
+        assertEquals(null, vm.uiState.value.serviceStatusMessage)
+    }
+
+    @Test
+    fun retryForegroundServiceIsNoOpWhenTimerIsNotRunning() {
+        val vm = FocusTimerViewModel()
+        var calls = 0
+        val retried = vm.retryForegroundService {
+            calls += 1
+            ForegroundServiceStartResult.STARTED_VISIBLE
+        }
+        assertFalse(retried)
+        assertEquals(0, calls)
     }
 
     private fun snapshotHandle(source: SavedStateHandle): SavedStateHandle {

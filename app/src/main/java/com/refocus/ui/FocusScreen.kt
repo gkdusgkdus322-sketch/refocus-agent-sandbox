@@ -23,7 +23,8 @@ import java.util.Locale
 @Composable
 fun FocusScreen(
     viewModel: FocusTimerViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetryForegroundService: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val minutes = state.remainingSeconds / 60
@@ -91,5 +92,34 @@ fun FocusScreen(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("completed_sessions")
         )
+        val statusMessage = state.serviceStatusMessage
+        if (statusMessage != null) {
+            Text(
+                text = statusMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.canRetryForegroundService) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .testTag("service_status_message")
+                    .semantics {
+                        contentDescription = statusMessage
+                    }
+            )
+        }
+        if (state.canRetryForegroundService && state.isRunning) {
+            OutlinedButton(
+                onClick = onRetryForegroundService,
+                modifier = Modifier
+                    .testTag("retry_service_button")
+                    .semantics {
+                        contentDescription = FocusTimerAccessibility.RETRY_SERVICE_CONTENT_DESCRIPTION
+                    }
+            ) {
+                Text(text = FocusTimerAccessibility.RETRY_SERVICE_LABEL)
+            }
+        }
     }
 }

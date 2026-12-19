@@ -3,6 +3,7 @@ package com.refocus.timer
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.refocus.service.ForegroundServiceStartResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +30,10 @@ data class FocusTimerUiState(
     val isRunning: Boolean = false,
     val isPaused: Boolean = false,
     val completedSessionsToday: Int = 0,
-    val selectedPresetSeconds: Int = FocusTimerViewModel.DEFAULT_DURATION_SECONDS
+    val selectedPresetSeconds: Int = FocusTimerViewModel.DEFAULT_DURATION_SECONDS,
+    val isForegroundServiceRunning: Boolean = false,
+    val serviceStatusMessage: String? = null,
+    val canRetryForegroundService: Boolean = false
 )
 
 /**
@@ -38,6 +42,8 @@ data class FocusTimerUiState(
 object FocusTimerAccessibility {
     const val RESET_BUTTON_LABEL = "Reset"
     const val RESET_CONTENT_DESCRIPTION = "Reset focus timer"
+    const val RETRY_SERVICE_LABEL = "Retry Service"
+    const val RETRY_SERVICE_CONTENT_DESCRIPTION = "Retry starting foreground service"
 
     fun timerDisplayContentDescription(formattedTime: String): String =
         "Remaining focus time $formattedTime"
@@ -208,6 +214,62 @@ class FocusTimerViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Applies the observed [ForegroundServiceStartResult] to UI state without altering the
+     * active countdown ticker. Android 13+ notification suppression keeps the service marked
+     * as running; API 31+ background restrictions and SecurityExceptions expose retry state.
+     */
+    fun onForegroundServiceStartResult(result: ForegroundServiceStartResult) {
+        _uiState.update { state ->
+            when (result) {
+                ForegroundServiceStartResult.STARTED_VISIBLE -> state.copy(
+                    isForegroundServiceRunning = true,
+                    serviceStatusMessage = null,
+                    canRetryForegroundService = false
+                )
+                ForegroundServiceStartResult.STARTED_NOTIFICATION_SUPPRESSED -> state.copy(
+                    isForegroundServiceRunning = true,
+                    serviceStatusMessage = "Notifications are disabled; timer service is running silently.",
+                    canRetryForegroundService = false
+                )
+                ForegroundServiceStartResult.STOPPED_BACKGROUND_RESTRICTION -> state.copy(
+                    isForegroundServiceRunning = false,
+                    serviceStatusMessage = "Background start restricted. Return to the app to retry.",
+                    canRetryForegroundService = true
+                )
+                ForegroundServiceStartResult.STOPPED_SECURITY_EXCEPTION -> state.copy(
+                    isForegroundServiceRunning = false,
+                    serviceStatusMessage = "Foreground service permission error. Check permissions and retry.",
+                    canRetryForegroundService = true
+                )
+                ForegroundServiceStartResult.STOPPED_MISSING_FGS_PERMISSION -> state.copy(
+                    isForegroundServiceRunning = false,
+                    serviceStatusMessage = "Required foreground service permission is missing.",
+                    canRetryForegroundService = false
+                )
+                ForegroundServiceStartResult.STOPPED_BY_ACTION -> state.copy(
+                    isForegroundServiceRunning = false,
+                    serviceStatusMessage = null,
+                    canRetryForegroundService = false
+                )
+            }
+        }
+    }
+
+    /**
+     * Retries starting the foreground service when the countdown is active and the service
+     * is not already running. Never stops or duplicates the active coroutine ticker.
+     */
+    fun retryForegroundService(startService: () -> ForegroundServiceStartResult): Boolean {
+        val current = _uiState.value
+        if (!current.isRunning || current.isForegroundServiceRunning) {
+            return false
+        }
+        val result = startService()
+        onForegroundServiceStartResult(result)
+        return result.isRunning
+    }
+
     fun pause() {
         tickerJob?.cancel()
         tickerJob = null
@@ -215,7 +277,15 @@ class FocusTimerViewModel @JvmOverloads constructor(
         savedStateHandle[KEY_REMAINING_SECONDS] = remaining
         savedStateHandle[KEY_IS_PAUSED] = true
         savedStateHandle[KEY_TARGET_END_EPOCH_MS] = 0L
-        _uiState.update { it.copy(isRunning = false, isPaused = true) }
+        _uiState.update {
+            it.copy(
+                isRunning = false,
+                isPaused = true,
+                isForegroundServiceRunning = false,
+                serviceStatusMessage = null,
+                canRetryForegroundService = false
+            )
+        }
     }
 
     fun reset(durationSeconds: Int = _uiState.value.selectedPresetSeconds) {
@@ -227,7 +297,14 @@ class FocusTimerViewModel @JvmOverloads constructor(
         savedStateHandle[KEY_IS_PAUSED] = false
         savedStateHandle[KEY_TARGET_END_EPOCH_MS] = 0L
         _uiState.update {
-            it.copy(remainingSeconds = safeDuration, isRunning = false, isPaused = false)
+            it.copy(
+                remainingSeconds = safeDuration,
+                isRunning = false,
+                isPaused = false,
+                isForegroundServiceRunning = false,
+                serviceStatusMessage = null,
+                canRetryForegroundService = false
+            )
         }
     }
 
