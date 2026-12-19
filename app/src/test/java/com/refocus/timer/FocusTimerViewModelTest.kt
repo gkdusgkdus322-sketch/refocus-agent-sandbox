@@ -239,6 +239,207 @@ class FocusTimerViewModelTest {
         assertTrue(vm2.uiState.value.isPaused)
     }
 
+    @Test
+    fun repeatedStartOrResumeCallsAdvanceOnlySingleTimerProgression() = runTest(testDispatcher) {
+        var nowMs = 3_000_000L
+        val vm = FocusTimerViewModel(SavedStateHandle()) { nowMs }
+        vm.reset(60)
+
+        repeat(5) {
+            vm.startOrResume()
+        }
+        assertTrue(vm.uiState.value.isRunning)
+
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertEquals(56, vm.uiState.value.remainingSeconds)
+
+        vm.startOrResume()
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(53, vm.uiState.value.remainingSeconds)
+        vm.pause()
+    }
+
+    @Test
+    fun rapidToggleTapsAreDebouncedUsingMonotonicClock() = runTest(testDispatcher) {
+        var wallMs = 4_000_000L
+        var monoMs = 10_000L
+        val vm = FocusTimerViewModel(
+            savedStateHandle = SavedStateHandle(),
+            timeProvider = { wallMs },
+            monotonicTimeProvider = { monoMs }
+        )
+        vm.reset(120)
+
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        monoMs += 50L
+        vm.onToggleClick()
+        monoMs += 100L
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(117, vm.uiState.value.remainingSeconds)
+
+        monoMs += FocusTimerViewModel.TOGGLE_DEBOUNCE_MS
+        vm.onToggleClick()
+        assertFalse(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.isPaused)
+
+        monoMs += 50L
+        vm.onToggleClick()
+        assertFalse(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.isPaused)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(117, vm.uiState.value.remainingSeconds)
+
+        monoMs += FocusTimerViewModel.TOGGLE_DEBOUNCE_MS
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(115, vm.uiState.value.remainingSeconds)
+        vm.pause()
+    }
+
+    @Test
+    fun debounceUsesMonotonicClockIndependentOfWallClockJumps() = runTest(testDispatcher) {
+        var wallMs = 10_000_000L
+        var monoMs = 50_000L
+        val vm = FocusTimerViewModel(
+            savedStateHandle = SavedStateHandle(),
+            timeProvider = { wallMs },
+            monotonicTimeProvider = { monoMs }
+        )
+        vm.reset(120)
+
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        wallMs += 3_600_000L
+        monoMs += 50L
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        wallMs -= 7_200_000L
+        monoMs += 50L
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        monoMs += FocusTimerViewModel.TOGGLE_DEBOUNCE_MS
+        vm.onToggleClick()
+        assertFalse(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.isPaused)
+    }
+
+    @Test
+    fun rapidStartPauseResumeResetSequenceMaintainsConsistentState() = runTest(testDispatcher) {
+        var wallMs = 20_000_000L
+        var monoMs = 100_000L
+        val vm = FocusTimerViewModel(
+            savedStateHandle = SavedStateHandle(),
+            timeProvider = { wallMs },
+            monotonicTimeProvider = { monoMs }
+        )
+        vm.reset(60)
+
+        vm.onToggleClick()
+        monoMs += 20L
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(58, vm.uiState.value.remainingSeconds)
+
+        monoMs += FocusTimerViewModel.TOGGLE_DEBOUNCE_MS
+        vm.onToggleClick()
+        monoMs += 20L
+        vm.onToggleClick()
+        assertFalse(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.isPaused)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(58, vm.uiState.value.remainingSeconds)
+
+        monoMs += FocusTimerViewModel.TOGGLE_DEBOUNCE_MS
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(55, vm.uiState.value.remainingSeconds)
+
+        vm.reset(60)
+        assertFalse(vm.uiState.value.isRunning)
+        assertFalse(vm.uiState.value.isPaused)
+        assertEquals(60, vm.uiState.value.remainingSeconds)
+
+        monoMs += 10L
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertEquals(56, vm.uiState.value.remainingSeconds)
+        vm.pause()
+    }
+
+    @Test
+    fun startOrResumeIsIgnoredWhenRemainingSecondsIsZero() = runTest(testDispatcher) {
+        val vm = FocusTimerViewModel()
+        vm.reset(0)
+
+        vm.startOrResume()
+        advanceTimeBy(2_000L)
+        runCurrent()
+
+        assertEquals(0, vm.uiState.value.remainingSeconds)
+        assertFalse(vm.uiState.value.isRunning)
+        assertEquals(0, vm.uiState.value.completedSessionsToday)
+    }
+
+    @Test
+    fun resetClearsToggleDebounceSoUserCanRestartImmediately() = runTest(testDispatcher) {
+        var wallMs = 5_000_000L
+        var monoMs = 200_000L
+        val vm = FocusTimerViewModel(
+            savedStateHandle = SavedStateHandle(),
+            timeProvider = { wallMs },
+            monotonicTimeProvider = { monoMs }
+        )
+        vm.reset(90)
+
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        vm.reset(90)
+        monoMs += 50L
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(88, vm.uiState.value.remainingSeconds)
+        vm.pause()
+    }
+
+    @Test
+    fun accessibilityDescriptionsAndLabelsRemainConsistentAcrossStates() {
+        assertEquals("Start", FocusTimerAccessibility.toggleButtonLabel(isRunning = false, isPaused = false))
+        assertEquals("Resume", FocusTimerAccessibility.toggleButtonLabel(isRunning = false, isPaused = true))
+        assertEquals("Pause", FocusTimerAccessibility.toggleButtonLabel(isRunning = true, isPaused = false))
+        assertEquals("Start focus timer", FocusTimerAccessibility.toggleContentDescription(isRunning = false, isPaused = false))
+        assertEquals("Resume focus timer", FocusTimerAccessibility.toggleContentDescription(isRunning = false, isPaused = true))
+        assertEquals("Pause focus timer", FocusTimerAccessibility.toggleContentDescription(isRunning = true, isPaused = false))
+        assertEquals("Reset", FocusTimerAccessibility.RESET_BUTTON_LABEL)
+        assertEquals("Reset focus timer", FocusTimerAccessibility.RESET_CONTENT_DESCRIPTION)
+        assertEquals("Remaining focus time 25:00", FocusTimerAccessibility.timerDisplayContentDescription("25:00"))
+    }
+
     private fun snapshotHandle(source: SavedStateHandle): SavedStateHandle {
         return SavedStateHandle(source.keys().associateWith { key -> source.get<Any?>(key) })
     }

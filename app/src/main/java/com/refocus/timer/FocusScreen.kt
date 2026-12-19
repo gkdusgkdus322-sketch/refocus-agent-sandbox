@@ -34,8 +34,8 @@ fun FocusScreen(
     FocusScreenContent(
         uiState = uiState,
         onSelectPreset = viewModel::selectPreset,
-        onStartOrResume = viewModel::startOrResume,
-        onPause = viewModel::pause,
+        onStartOrResume = { viewModel.onToggleClick() },
+        onPause = { viewModel.onToggleClick() },
         onReset = { viewModel.reset() },
         modifier = modifier
     )
@@ -69,10 +69,15 @@ fun FocusScreenContent(
 
             Spacer(modifier = Modifier.height(32.dp))
 
+            val formattedTime = formatDuration(uiState.remainingSeconds)
             Text(
-                text = formatDuration(uiState.remainingSeconds),
+                text = formattedTime,
                 style = MaterialTheme.typography.displayLarge,
-                modifier = Modifier.testTag("timer_display")
+                modifier = Modifier
+                    .testTag("timer_display")
+                    .semantics {
+                        contentDescription = FocusTimerAccessibility.timerDisplayContentDescription(formattedTime)
+                    }
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -84,25 +89,53 @@ fun FocusScreenContent(
                 if (uiState.isRunning) {
                     Button(
                         onClick = onPause,
-                        modifier = Modifier.testTag("pause_button")
+                        modifier = Modifier
+                            .testTag("pause_button")
+                            .semantics {
+                                contentDescription = FocusTimerAccessibility.toggleContentDescription(
+                                    isRunning = true,
+                                    isPaused = false
+                                )
+                            }
                     ) {
-                        Text(text = "Pause")
+                        Text(
+                            text = FocusTimerAccessibility.toggleButtonLabel(
+                                isRunning = true,
+                                isPaused = false
+                            )
+                        )
                     }
                 } else {
                     Button(
                         onClick = onStartOrResume,
                         enabled = uiState.remainingSeconds > 0,
-                        modifier = Modifier.testTag("start_button")
+                        modifier = Modifier
+                            .testTag("start_button")
+                            .semantics {
+                                contentDescription = FocusTimerAccessibility.toggleContentDescription(
+                                    isRunning = false,
+                                    isPaused = uiState.isPaused
+                                )
+                            }
                     ) {
-                        Text(text = if (uiState.isPaused) "Resume" else "Start")
+                        Text(
+                            text = FocusTimerAccessibility.toggleButtonLabel(
+                                isRunning = false,
+                                isPaused = uiState.isPaused
+                            )
+                        )
                     }
                 }
 
                 OutlinedButton(
                     onClick = onReset,
-                    modifier = Modifier.testTag("reset_button")
+                    modifier = Modifier
+                        .testTag("reset_button")
+                        .semantics {
+                            contentDescription = FocusTimerAccessibility.RESET_CONTENT_DESCRIPTION
+                        }
                 ) {
-                    Text(text = "Reset")
+                    Text(text = FocusTimerAccessibility.RESET_BUTTON_LABEL)
                 }
             }
 
