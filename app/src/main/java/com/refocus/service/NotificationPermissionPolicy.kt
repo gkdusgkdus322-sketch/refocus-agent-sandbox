@@ -1,13 +1,35 @@
 package com.refocus.service
 
-enum class ForegroundStartDecision {
-    START_FOREGROUND,
-    FALLBACK_STOP
+enum class ForegroundStartDecision(
+    val shouldStartForeground: Boolean,
+    val notificationVisible: Boolean
+) {
+    /** API < 33, or API 33+ with POST_NOTIFICATIONS granted. */
+    START_WITH_VISIBLE_NOTIFICATION(shouldStartForeground = true, notificationVisible = true),
+
+    /**
+     * API 33+ with POST_NOTIFICATIONS denied.
+     * Per Android documentation, denying POST_NOTIFICATIONS does NOT forbid starting a
+     * foreground service: the service must still call startForeground() with a valid
+     * Notification; the system suppresses the drawer notification while keeping the FGS active.
+     */
+    START_WITH_SUPPRESSED_NOTIFICATION(shouldStartForeground = true, notificationVisible = false),
+
+    /** API 34+ when required FOREGROUND_SERVICE_SPECIAL_USE permission is missing. */
+    STOP_MISSING_FGS_PERMISSION(shouldStartForeground = false, notificationVisible = false)
+}
+
+enum class ForegroundServiceStartResult {
+    STARTED_VISIBLE,
+    STARTED_NOTIFICATION_SUPPRESSED,
+    STOPPED_MISSING_FGS_PERMISSION,
+    STOPPED_SECURITY_EXCEPTION,
+    STOPPED_BY_ACTION
 }
 
 /**
- * Pure Kotlin permission policy for PomodoroForegroundService so API-level gating
- * can be unit tested deterministically under JUnit 4 without Robolectric.
+ * Pure Kotlin policy for PomodoroForegroundService so Android 13+/14+ (targetSdk 35)
+ * notification visibility and foreground-service permission rules are unit tested under JUnit 4.
  */
 object NotificationPermissionPolicy {
     /** Android 13 (Build.VERSION_CODES.TIRAMISU). */
@@ -17,10 +39,10 @@ object NotificationPermissionPolicy {
     const val ANDROID_14_UPSIDE_DOWN_CAKE_API = 34
 
     /**
-     * Posting a foreground notification requires runtime POST_NOTIFICATIONS permission
-     * starting on Android 13 (API 33). On API 32 and below it is allowed by default.
+     * Returns true when the foreground notification is expected to be visible in the drawer.
+     * On API 32 and below, POST_NOTIFICATIONS does not exist so notifications are visible by default.
      */
-    fun canPostNotification(
+    fun canPostVisibleNotification(
         sdkInt: Int,
         hasPostNotificationsPermission: Boolean
     ): Boolean {
@@ -28,16 +50,37 @@ object NotificationPermissionPolicy {
     }
 
     /**
-     * Decides whether the service may enter foreground mode or should stop gracefully.
+     * Resolves how PomodoroForegroundService should start:
+     * - Missing FOREGROUND_SERVICE_SPECIAL_USE on API 34+ stops safely.
+     * - Missing POST_NOTIFICATIONS on API 33+ still starts the foreground service with a
+     *   valid Notification, recording notification visibility as suppressed.
      */
     fun resolveStartDecision(
         sdkInt: Int,
-        hasPostNotificationsPermission: Boolean
+        hasPostNotificationsPermission: Boolean,
+        hasSpecialUseFgsPermission: Boolean = true
     ): ForegroundStartDecision {
-        return if (canPostNotification(sdkInt, hasPostNotificationsPermission)) {
-            ForegroundStartDecision.START_FOREGROUND
+        if (requiresSpecialUseServiceType(sdkInt) && !hasSpecialUseFgsPermission) {
+            return ForegroundStartDecision.STOP_MISSING_FGS_PERMISSION
+        }
+        return if (canPostVisibleNotification(sdkInt, hasPostNotificationsPermission)) {
+            ForegroundStartDecision.START_WITH_VISIBLE_NOTIFICATION
         } else {
-            ForegroundStartDecision.FALLBACK_STOP
+            ForegroundStartDecision.START_WITH_SUPPRESSED_NOTIFICATION
+        }
+    }
+
+    /**
+     * Maps a successfully started decision to the observable service start result.
+     */
+    fun toStartedResult(decision: ForegroundStartDecision): ForegroundServiceStartResult {
+        return when (decision) {
+            ForegroundStartDecision.START_WITH_VISIBLE_NOTIFICATION ->
+                ForegroundServiceStartResult.STARTED_VISIBLE
+            ForegroundStartDecision.START_WITH_SUPPRESSED_NOTIFICATION ->
+                ForegroundServiceStartResult.STARTED_NOTIFICATION_SUPPRESSED
+            ForegroundStartDecision.STOP_MISSING_FGS_PERMISSION ->
+                ForegroundServiceStartResult.STOPPED_MISSING_FGS_PERMISSION
         }
     }
 

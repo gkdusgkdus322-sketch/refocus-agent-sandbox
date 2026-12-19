@@ -8,35 +8,105 @@ import org.junit.Test
 class NotificationPermissionPolicyTest {
 
     @Test
-    fun apiBelow33AllowsNotificationWithoutRuntimePermission() {
-        assertTrue(NotificationPermissionPolicy.canPostNotification(sdkInt = 26, hasPostNotificationsPermission = false))
-        assertTrue(NotificationPermissionPolicy.canPostNotification(sdkInt = 32, hasPostNotificationsPermission = false))
-        assertEquals(
-            ForegroundStartDecision.START_FOREGROUND,
-            NotificationPermissionPolicy.resolveStartDecision(sdkInt = 32, hasPostNotificationsPermission = false)
+    fun apiBelow33StartsForegroundWithVisibleNotificationWithoutRuntimePermission() {
+        listOf(26, 32).forEach { api ->
+            assertTrue(
+                NotificationPermissionPolicy.canPostVisibleNotification(
+                    sdkInt = api,
+                    hasPostNotificationsPermission = false
+                )
+            )
+            val decision = NotificationPermissionPolicy.resolveStartDecision(
+                sdkInt = api,
+                hasPostNotificationsPermission = false,
+                hasSpecialUseFgsPermission = false
+            )
+            assertEquals(ForegroundStartDecision.START_WITH_VISIBLE_NOTIFICATION, decision)
+            assertTrue(decision.shouldStartForeground)
+            assertTrue(decision.notificationVisible)
+            assertEquals(
+                ForegroundServiceStartResult.STARTED_VISIBLE,
+                NotificationPermissionPolicy.toStartedResult(decision)
+            )
+        }
+    }
+
+    @Test
+    fun api33To35StartsForegroundWithVisibleNotificationWhenPermissionGranted() {
+        listOf(33, 34, 35).forEach { api ->
+            assertTrue(
+                NotificationPermissionPolicy.canPostVisibleNotification(
+                    sdkInt = api,
+                    hasPostNotificationsPermission = true
+                )
+            )
+            val decision = NotificationPermissionPolicy.resolveStartDecision(
+                sdkInt = api,
+                hasPostNotificationsPermission = true,
+                hasSpecialUseFgsPermission = true
+            )
+            assertEquals(ForegroundStartDecision.START_WITH_VISIBLE_NOTIFICATION, decision)
+            assertTrue(decision.shouldStartForeground)
+            assertTrue(decision.notificationVisible)
+            assertEquals(
+                ForegroundServiceStartResult.STARTED_VISIBLE,
+                NotificationPermissionPolicy.toStartedResult(decision)
+            )
+        }
+    }
+
+    @Test
+    fun api33To35StillStartsForegroundWhenPostNotificationsDenied() {
+        listOf(33, 34, 35).forEach { api ->
+            assertFalse(
+                NotificationPermissionPolicy.canPostVisibleNotification(
+                    sdkInt = api,
+                    hasPostNotificationsPermission = false
+                )
+            )
+            val decision = NotificationPermissionPolicy.resolveStartDecision(
+                sdkInt = api,
+                hasPostNotificationsPermission = false,
+                hasSpecialUseFgsPermission = true
+            )
+            assertEquals(ForegroundStartDecision.START_WITH_SUPPRESSED_NOTIFICATION, decision)
+            assertTrue(decision.shouldStartForeground)
+            assertFalse(decision.notificationVisible)
+            assertEquals(
+                ForegroundServiceStartResult.STARTED_NOTIFICATION_SUPPRESSED,
+                NotificationPermissionPolicy.toStartedResult(decision)
+            )
+        }
+    }
+
+    @Test
+    fun api34And35StopSeparatelyWhenSpecialUseFgsPermissionIsMissing() {
+        listOf(34, 35).forEach { api ->
+            val decision = NotificationPermissionPolicy.resolveStartDecision(
+                sdkInt = api,
+                hasPostNotificationsPermission = true,
+                hasSpecialUseFgsPermission = false
+            )
+            assertEquals(ForegroundStartDecision.STOP_MISSING_FGS_PERMISSION, decision)
+            assertFalse(decision.shouldStartForeground)
+            assertFalse(decision.notificationVisible)
+            assertEquals(
+                ForegroundServiceStartResult.STOPPED_MISSING_FGS_PERMISSION,
+                NotificationPermissionPolicy.toStartedResult(decision)
+            )
+        }
+    }
+
+    @Test
+    fun api33DoesNotStopWhenSpecialUsePermissionFlagIsFalse() {
+        val decision = NotificationPermissionPolicy.resolveStartDecision(
+            sdkInt = 33,
+            hasPostNotificationsPermission = false,
+            hasSpecialUseFgsPermission = false
         )
-    }
-
-    @Test
-    fun api33To35AllowsNotificationWhenPermissionGranted() {
-        listOf(33, 34, 35).forEach { api ->
-            assertTrue(NotificationPermissionPolicy.canPostNotification(sdkInt = api, hasPostNotificationsPermission = true))
-            assertEquals(
-                ForegroundStartDecision.START_FOREGROUND,
-                NotificationPermissionPolicy.resolveStartDecision(sdkInt = api, hasPostNotificationsPermission = true)
-            )
-        }
-    }
-
-    @Test
-    fun api33To35FallsBackGracefullyWhenPermissionDenied() {
-        listOf(33, 34, 35).forEach { api ->
-            assertFalse(NotificationPermissionPolicy.canPostNotification(sdkInt = api, hasPostNotificationsPermission = false))
-            assertEquals(
-                ForegroundStartDecision.FALLBACK_STOP,
-                NotificationPermissionPolicy.resolveStartDecision(sdkInt = api, hasPostNotificationsPermission = false)
-            )
-        }
+        assertEquals(ForegroundStartDecision.START_WITH_SUPPRESSED_NOTIFICATION, decision)
+        assertTrue(decision.shouldStartForeground)
+        assertFalse(decision.notificationVisible)
     }
 
     @Test
