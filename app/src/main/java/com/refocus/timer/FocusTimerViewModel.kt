@@ -32,16 +32,51 @@ data class FocusTimerUiState(
     val selectedPresetSeconds: Int = FocusTimerViewModel.DEFAULT_DURATION_SECONDS
 )
 
+/**
+ * Shared labels and accessibility descriptions so both FocusScreen entrypoints stay in parity.
+ */
+object FocusTimerAccessibility {
+    const val RESET_BUTTON_LABEL = "Reset"
+    const val RESET_CONTENT_DESCRIPTION = "Reset focus timer"
+
+    fun timerDisplayContentDescription(formattedTime: String): String =
+        "Remaining focus time $formattedTime"
+
+    fun toggleButtonLabel(isRunning: Boolean, isPaused: Boolean): String = when {
+        isRunning -> "Pause"
+        isPaused -> "Resume"
+        else -> "Start"
+    }
+
+    fun toggleContentDescription(isRunning: Boolean, isPaused: Boolean): String = when {
+        isRunning -> "Pause focus timer"
+        isPaused -> "Resume focus timer"
+        else -> "Start focus timer"
+    }
+}
+
+/**
+ * Manages Pomodoro countdown state.
+ *
+ * Clock separation:
+ * - [timeProvider] supplies wall-clock epoch milliseconds solely for persisting and
+ *   recovering `targetEndEpochMs` across process death.
+ * - [monotonicTimeProvider] supplies monotonic milliseconds solely for UI toggle debouncing
+ *   so wall-clock changes (NTP sync, DST, manual adjustments) cannot break cooldown gating.
+ *   Defaults to `System.nanoTime() / 1_000_000L` (monotonic on Android and plain JVM tests);
+ *   Android callers may also inject `{ SystemClock.elapsedRealtime() }`.
+ */
 class FocusTimerViewModel @JvmOverloads constructor(
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    private val timeProvider: () -> Long = { System.currentTimeMillis() }
+    private val timeProvider: () -> Long = { System.currentTimeMillis() },
+    private val monotonicTimeProvider: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FocusTimerUiState())
     val uiState: StateFlow<FocusTimerUiState> = _uiState.asStateFlow()
 
     private var tickerJob: Job? = null
-    private var lastToggleTimestampMs: Long? = null
+    private var lastToggleMonotonicMs: Long? = null
 
     init {
         restoreState()
@@ -113,12 +148,12 @@ class FocusTimerViewModel @JvmOverloads constructor(
      * cannot race timer state updates or spawn duplicate coroutine jobs.
      */
     fun onToggleClick(debounceWindowMs: Long = TOGGLE_DEBOUNCE_MS) {
-        val nowMs = timeProvider()
-        val lastMs = lastToggleTimestampMs
-        if (lastMs != null && nowMs - lastMs in 0 until debounceWindowMs) {
+        val nowMonoMs = monotonicTimeProvider()
+        val lastMonoMs = lastToggleMonotonicMs
+        if (lastMonoMs != null && (nowMonoMs - lastMonoMs) < debounceWindowMs) {
             return
         }
-        lastToggleTimestampMs = nowMs
+        lastToggleMonotonicMs = nowMonoMs
         if (_uiState.value.isRunning) {
             pause()
         } else {
@@ -186,7 +221,7 @@ class FocusTimerViewModel @JvmOverloads constructor(
     fun reset(durationSeconds: Int = _uiState.value.selectedPresetSeconds) {
         tickerJob?.cancel()
         tickerJob = null
-        lastToggleTimestampMs = null
+        lastToggleMonotonicMs = null
         val safeDuration = durationSeconds.coerceAtLeast(0)
         savedStateHandle[KEY_REMAINING_SECONDS] = safeDuration
         savedStateHandle[KEY_IS_PAUSED] = false

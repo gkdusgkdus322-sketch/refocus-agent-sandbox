@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.refocus.timer.FocusTimerAccessibility
 import com.refocus.timer.FocusTimerViewModel
 import java.util.Locale
 
@@ -36,11 +37,14 @@ fun FocusScreen(
         else -> "Ready"
     }
 
-    val toggleContentDescription = when {
-        state.isRunning -> "Pause focus timer"
-        state.isPaused -> "Resume focus timer"
-        else -> "Start focus timer"
-    }
+    val toggleContentDescription = FocusTimerAccessibility.toggleContentDescription(
+        isRunning = state.isRunning,
+        isPaused = state.isPaused
+    )
+    val toggleButtonLabel = FocusTimerAccessibility.toggleButtonLabel(
+        isRunning = state.isRunning,
+        isPaused = state.isPaused
+    )
 
     Column(
         modifier = modifier.padding(24.dp),
@@ -56,7 +60,7 @@ fun FocusScreen(
             modifier = Modifier
                 .testTag("timer_display")
                 .semantics {
-                    contentDescription = "Remaining focus time $formattedTime"
+                    contentDescription = FocusTimerAccessibility.timerDisplayContentDescription(formattedTime)
                 }
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,28 +73,23 @@ fun FocusScreen(
                         contentDescription = toggleContentDescription
                     }
             ) {
-                Text(
-                    text = when {
-                        state.isRunning -> "Pause"
-                        state.isPaused -> "Resume"
-                        else -> "Start Focus"
-                    }
-                )
+                Text(text = toggleButtonLabel)
             }
             OutlinedButton(
                 onClick = { viewModel.reset() },
                 modifier = Modifier
                     .testTag("reset_timer_button")
                     .semantics {
-                        contentDescription = "Reset focus timer"
+                        contentDescription = FocusTimerAccessibility.RESET_CONTENT_DESCRIPTION
                     }
             ) {
-                Text(text = "Reset")
+                Text(text = FocusTimerAccessibility.RESET_BUTTON_LABEL)
             }
         }
         Text(
             text = "Completed sessions today: ${state.completedSessionsToday}",
-            style = MaterialTheme.typography.bodyMedium
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("completed_sessions")
         )
     }
 }

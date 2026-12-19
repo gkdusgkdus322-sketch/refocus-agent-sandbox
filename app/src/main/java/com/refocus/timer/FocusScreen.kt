@@ -69,13 +69,14 @@ fun FocusScreenContent(
 
             Spacer(modifier = Modifier.height(32.dp))
 
+            val formattedTime = formatDuration(uiState.remainingSeconds)
             Text(
-                text = formatDuration(uiState.remainingSeconds),
+                text = formattedTime,
                 style = MaterialTheme.typography.displayLarge,
                 modifier = Modifier
                     .testTag("timer_display")
                     .semantics {
-                        contentDescription = "Remaining focus time ${formatDuration(uiState.remainingSeconds)}"
+                        contentDescription = FocusTimerAccessibility.timerDisplayContentDescription(formattedTime)
                     }
             )
 
@@ -91,10 +92,18 @@ fun FocusScreenContent(
                         modifier = Modifier
                             .testTag("pause_button")
                             .semantics {
-                                contentDescription = "Pause focus timer"
+                                contentDescription = FocusTimerAccessibility.toggleContentDescription(
+                                    isRunning = true,
+                                    isPaused = false
+                                )
                             }
                     ) {
-                        Text(text = "Pause")
+                        Text(
+                            text = FocusTimerAccessibility.toggleButtonLabel(
+                                isRunning = true,
+                                isPaused = false
+                            )
+                        )
                     }
                 } else {
                     Button(
@@ -103,14 +112,18 @@ fun FocusScreenContent(
                         modifier = Modifier
                             .testTag("start_button")
                             .semantics {
-                                contentDescription = if (uiState.isPaused) {
-                                    "Resume focus timer"
-                                } else {
-                                    "Start focus timer"
-                                }
+                                contentDescription = FocusTimerAccessibility.toggleContentDescription(
+                                    isRunning = false,
+                                    isPaused = uiState.isPaused
+                                )
                             }
                     ) {
-                        Text(text = if (uiState.isPaused) "Resume" else "Start")
+                        Text(
+                            text = FocusTimerAccessibility.toggleButtonLabel(
+                                isRunning = false,
+                                isPaused = uiState.isPaused
+                            )
+                        )
                     }
                 }
 
@@ -119,10 +132,10 @@ fun FocusScreenContent(
                     modifier = Modifier
                         .testTag("reset_button")
                         .semantics {
-                            contentDescription = "Reset focus timer"
+                            contentDescription = FocusTimerAccessibility.RESET_CONTENT_DESCRIPTION
                         }
                 ) {
-                    Text(text = "Reset")
+                    Text(text = FocusTimerAccessibility.RESET_BUTTON_LABEL)
                 }
             }
 
