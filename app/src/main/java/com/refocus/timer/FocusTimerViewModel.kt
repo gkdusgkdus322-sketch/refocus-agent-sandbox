@@ -200,7 +200,10 @@ class FocusTimerViewModel @JvmOverloads constructor(
                             state.completedSessionsToday + 1
                         } else {
                             state.completedSessionsToday
-                        }
+                        },
+                        isForegroundServiceRunning = if (completed) false else state.isForegroundServiceRunning,
+                        serviceStatusMessage = if (completed) null else state.serviceStatusMessage,
+                        canRetryForegroundService = if (completed) false else state.canRetryForegroundService
                     )
                 }
                 val updated = _uiState.value

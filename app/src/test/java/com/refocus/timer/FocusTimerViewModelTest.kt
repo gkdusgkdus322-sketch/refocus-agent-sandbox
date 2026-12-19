@@ -517,6 +517,79 @@ class FocusTimerViewModelTest {
         assertEquals(0, calls)
     }
 
+    @Test
+    fun naturalCompletionClearsRunningForegroundServiceState() = runTest(testDispatcher) {
+        val vm = FocusTimerViewModel()
+        vm.reset(2)
+        vm.startOrResume()
+        vm.onForegroundServiceStartResult(ForegroundServiceStartResult.STARTED_VISIBLE)
+        assertTrue(vm.uiState.value.isForegroundServiceRunning)
+
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(1, vm.uiState.value.remainingSeconds)
+        assertTrue(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.isForegroundServiceRunning)
+
+        advanceTimeBy(1_000L)
+        runCurrent()
+        val completed = vm.uiState.value
+        assertEquals(0, completed.remainingSeconds)
+        assertFalse(completed.isRunning)
+        assertEquals(1, completed.completedSessionsToday)
+        assertFalse(completed.isForegroundServiceRunning)
+        assertEquals(null, completed.serviceStatusMessage)
+        assertFalse(completed.canRetryForegroundService)
+    }
+
+    @Test
+    fun naturalCompletionClearsResidualServiceStatusMessage() = runTest(testDispatcher) {
+        val vm = FocusTimerViewModel()
+        vm.reset(2)
+        vm.startOrResume()
+        vm.onForegroundServiceStartResult(ForegroundServiceStartResult.STARTED_NOTIFICATION_SUPPRESSED)
+        assertTrue(vm.uiState.value.isForegroundServiceRunning)
+        assertTrue(vm.uiState.value.serviceStatusMessage != null)
+        assertFalse(vm.uiState.value.canRetryForegroundService)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        val completed = vm.uiState.value
+        assertEquals(0, completed.remainingSeconds)
+        assertFalse(completed.isRunning)
+        assertFalse(completed.isForegroundServiceRunning)
+        assertEquals(null, completed.serviceStatusMessage)
+        assertFalse(completed.canRetryForegroundService)
+    }
+
+    @Test
+    fun naturalCompletionClearsRetryableServiceErrorState() = runTest(testDispatcher) {
+        val vm = FocusTimerViewModel()
+        vm.reset(2)
+        vm.startOrResume()
+        vm.onForegroundServiceStartResult(ForegroundServiceStartResult.STOPPED_BACKGROUND_RESTRICTION)
+        assertFalse(vm.uiState.value.isForegroundServiceRunning)
+        assertTrue(vm.uiState.value.serviceStatusMessage != null)
+        assertTrue(vm.uiState.value.canRetryForegroundService)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        val completed = vm.uiState.value
+        assertEquals(0, completed.remainingSeconds)
+        assertFalse(completed.isRunning)
+        assertFalse(completed.isForegroundServiceRunning)
+        assertEquals(null, completed.serviceStatusMessage)
+        assertFalse(completed.canRetryForegroundService)
+
+        var retryCalls = 0
+        val retried = vm.retryForegroundService {
+            retryCalls += 1
+            ForegroundServiceStartResult.STARTED_VISIBLE
+        }
+        assertFalse(retried)
+        assertEquals(0, retryCalls)
+    }
+
     private fun snapshotHandle(source: SavedStateHandle): SavedStateHandle {
         return SavedStateHandle(source.keys().associateWith { key -> source.get<Any?>(key) })
     }
