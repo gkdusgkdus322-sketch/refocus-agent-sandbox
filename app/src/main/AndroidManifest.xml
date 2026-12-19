@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Required for runtime notification check on Android 13+ (API 33 / TIRAMISU) -->
@@ -8,6 +9,17 @@
     <application
         android:allowBackup="false"
         android:label="ReFocus Sandbox">
+
+        <activity
+            android:name="com.refocus.ui.MainActivity"
+            android:exported="true"
+            android:label="ReFocus Pomodoro">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!--
             targetSdk 35 compatibility:
             foregroundServiceType="specialUse" requires FOREGROUND_SERVICE_SPECIAL_USE and
@@ -21,5 +33,7 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Pomodoro focus session countdown" />
         </service>
+
     </application>
+
 </manifest>
