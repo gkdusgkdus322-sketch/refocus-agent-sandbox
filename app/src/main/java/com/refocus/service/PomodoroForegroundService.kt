@@ -1,6 +1,7 @@
 package com.refocus.service
 
 import android.Manifest
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -69,17 +71,36 @@ class PomodoroForegroundService : Service() {
             0
         }
 
-        return try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
-            lastStartResult = NotificationPermissionPolicy.toStartedResult(startDecision)
-            START_NOT_STICKY
-        } catch (_: SecurityException) {
-            // Handle missing FGS type permission or other OS-enforced SecurityException separately
-            // from POST_NOTIFICATIONS denial.
-            lastStartResult = ForegroundServiceStartResult.STOPPED_SECURITY_EXCEPTION
+        val startResult = ForegroundServiceStartExecutor.execute(
+            sdkInt = Build.VERSION.SDK_INT,
+            decision = startDecision,
+            startAction = {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
+            },
+            isBackgroundStartNotAllowed = { error -> isForegroundServiceStartNotAllowed(error) }
+        )
+        lastStartResult = startResult
+        if (!startResult.isRunning) {
+            // Handle API 31+ background start restrictions and SecurityException separately
+            // from Android 13+ POST_NOTIFICATIONS denial (where startResult.isRunning == true).
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
-            START_NOT_STICKY
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun isForegroundServiceStartNotAllowed(error: Throwable): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Api31ForegroundServiceErrorClassifier.isStartNotAllowed(error)
+        } else {
+            false
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private object Api31ForegroundServiceErrorClassifier {
+        fun isStartNotAllowed(error: Throwable): Boolean {
+            return error is ForegroundServiceStartNotAllowedException
         }
     }
 

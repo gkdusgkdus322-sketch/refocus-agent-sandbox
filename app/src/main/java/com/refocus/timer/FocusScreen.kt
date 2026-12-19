@@ -28,7 +28,8 @@ import java.util.Locale
 @Composable
 fun FocusScreen(
     viewModel: FocusTimerViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetryForegroundService: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     FocusScreenContent(
@@ -37,6 +38,7 @@ fun FocusScreen(
         onStartOrResume = { viewModel.onToggleClick() },
         onPause = { viewModel.onToggleClick() },
         onReset = { viewModel.reset() },
+        onRetryForegroundService = onRetryForegroundService,
         modifier = modifier
     )
 }
@@ -48,7 +50,8 @@ fun FocusScreenContent(
     onStartOrResume: () -> Unit,
     onPause: () -> Unit,
     onReset: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetryForegroundService: () -> Unit = {}
 ) {
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -147,6 +150,37 @@ fun FocusScreenContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("completed_sessions")
             )
+            val statusMessage = uiState.serviceStatusMessage
+            if (statusMessage != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uiState.canRetryForegroundService) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .testTag("service_status_message")
+                        .semantics {
+                            contentDescription = statusMessage
+                        }
+                )
+            }
+            if (uiState.canRetryForegroundService && uiState.isRunning) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onRetryForegroundService,
+                    modifier = Modifier
+                        .testTag("retry_service_button")
+                        .semantics {
+                            contentDescription = FocusTimerAccessibility.RETRY_SERVICE_CONTENT_DESCRIPTION
+                        }
+                ) {
+                    Text(text = FocusTimerAccessibility.RETRY_SERVICE_LABEL)
+                }
+            }
         }
     }
 }

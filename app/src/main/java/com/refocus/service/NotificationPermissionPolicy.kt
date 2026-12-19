@@ -19,12 +19,13 @@ enum class ForegroundStartDecision(
     STOP_MISSING_FGS_PERMISSION(shouldStartForeground = false, notificationVisible = false)
 }
 
-enum class ForegroundServiceStartResult {
-    STARTED_VISIBLE,
-    STARTED_NOTIFICATION_SUPPRESSED,
-    STOPPED_MISSING_FGS_PERMISSION,
-    STOPPED_SECURITY_EXCEPTION,
-    STOPPED_BY_ACTION
+enum class ForegroundServiceStartResult(val isRunning: Boolean) {
+    STARTED_VISIBLE(isRunning = true),
+    STARTED_NOTIFICATION_SUPPRESSED(isRunning = true),
+    STOPPED_MISSING_FGS_PERMISSION(isRunning = false),
+    STOPPED_BACKGROUND_RESTRICTION(isRunning = false),
+    STOPPED_SECURITY_EXCEPTION(isRunning = false),
+    STOPPED_BY_ACTION(isRunning = false)
 }
 
 /**
@@ -32,6 +33,9 @@ enum class ForegroundServiceStartResult {
  * notification visibility and foreground-service permission rules are unit tested under JUnit 4.
  */
 object NotificationPermissionPolicy {
+    /** Android 12 (Build.VERSION_CODES.S), introduces ForegroundServiceStartNotAllowedException. */
+    const val ANDROID_12_S_API = 31
+
     /** Android 13 (Build.VERSION_CODES.TIRAMISU). */
     const val ANDROID_13_TIRAMISU_API = 33
 
@@ -88,6 +92,17 @@ object NotificationPermissionPolicy {
      * Returns true when startForeground requires FOREGROUND_SERVICE_TYPE_SPECIAL_USE
      * on Android 14+ (API 34+, targetSdk 35).
      */
+    /**
+     * Returns true only when running on Android 12+ (API 31+) and the thrown error is
+     * a ForegroundServiceStartNotAllowedException background start restriction.
+     */
+    fun isBackgroundStartRestriction(
+        sdkInt: Int,
+        isForegroundServiceStartNotAllowed: Boolean
+    ): Boolean {
+        return sdkInt >= ANDROID_12_S_API && isForegroundServiceStartNotAllowed
+    }
+
     fun requiresSpecialUseServiceType(sdkInt: Int): Boolean {
         return sdkInt >= ANDROID_14_UPSIDE_DOWN_CAKE_API
     }
