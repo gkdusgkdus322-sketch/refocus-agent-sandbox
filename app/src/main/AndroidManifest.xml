@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Required for runtime notification check on Android 13+ (API 33 / TIRAMISU) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
         android:label="ReFocus Sandbox">
-
+        <!--
+            targetSdk 35 compatibility:
+            foregroundServiceType="specialUse" requires FOREGROUND_SERVICE_SPECIAL_USE and
+            PROPERTY_SPECIAL_USE_FGS_SUBTYPE explaining the active focus timer use case.
+        -->
         <service
             android:name="com.refocus.service.PomodoroForegroundService"
             android:exported="false"
@@ -17,5 +22,4 @@
                 android:value="Pomodoro focus session countdown" />
         </service>
     </application>
-
 </manifest>
