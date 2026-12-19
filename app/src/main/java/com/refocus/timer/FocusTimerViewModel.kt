@@ -68,8 +68,8 @@ object FocusTimerAccessibility {
  */
 class FocusTimerViewModel @JvmOverloads constructor(
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    private val timeProvider: () -> Long = { System.currentTimeMillis() },
-    private val monotonicTimeProvider: () -> Long = { System.nanoTime() / 1_000_000L }
+    private val monotonicTimeProvider: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val timeProvider: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FocusTimerUiState())
