@@ -41,6 +41,7 @@ class FocusTimerViewModel @JvmOverloads constructor(
     val uiState: StateFlow<FocusTimerUiState> = _uiState.asStateFlow()
 
     private var tickerJob: Job? = null
+    private var lastToggleTimestampMs: Long? = null
 
     init {
         restoreState()
@@ -107,9 +108,29 @@ class FocusTimerViewModel @JvmOverloads constructor(
         reset(preset.durationSeconds)
     }
 
+    /**
+     * Debounced Start/Pause toggle entrypoint for UI controls so rapid double-taps
+     * cannot race timer state updates or spawn duplicate coroutine jobs.
+     */
+    fun onToggleClick(debounceWindowMs: Long = TOGGLE_DEBOUNCE_MS) {
+        val nowMs = timeProvider()
+        val lastMs = lastToggleTimestampMs
+        if (lastMs != null && nowMs - lastMs in 0 until debounceWindowMs) {
+            return
+        }
+        lastToggleTimestampMs = nowMs
+        if (_uiState.value.isRunning) {
+            pause()
+        } else {
+            startOrResume()
+        }
+    }
+
     fun startOrResume() {
         val current = _uiState.value
         if (current.isRunning || current.remainingSeconds <= 0) return
+        tickerJob?.cancel()
+        tickerJob = null
 
         val targetEndEpochMs = timeProvider() + current.remainingSeconds * 1_000L
         savedStateHandle[KEY_REMAINING_SECONDS] = current.remainingSeconds
@@ -165,6 +186,7 @@ class FocusTimerViewModel @JvmOverloads constructor(
     fun reset(durationSeconds: Int = _uiState.value.selectedPresetSeconds) {
         tickerJob?.cancel()
         tickerJob = null
+        lastToggleTimestampMs = null
         val safeDuration = durationSeconds.coerceAtLeast(0)
         savedStateHandle[KEY_REMAINING_SECONDS] = safeDuration
         savedStateHandle[KEY_IS_PAUSED] = false
@@ -179,6 +201,7 @@ class FocusTimerViewModel @JvmOverloads constructor(
         const val PRESET_25_MINUTES_SECONDS = 25 * 60
         const val PRESET_45_MINUTES_SECONDS = 45 * 60
         const val DEFAULT_DURATION_SECONDS = PRESET_25_MINUTES_SECONDS
+        const val TOGGLE_DEBOUNCE_MS = 300L
         const val KEY_REMAINING_SECONDS = "remainingSeconds"
         const val KEY_IS_PAUSED = "isPaused"
         const val KEY_TARGET_END_EPOCH_MS = "targetEndEpochMs"

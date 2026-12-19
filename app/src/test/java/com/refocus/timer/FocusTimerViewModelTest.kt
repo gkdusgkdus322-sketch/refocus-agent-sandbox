@@ -239,6 +239,109 @@ class FocusTimerViewModelTest {
         assertTrue(vm2.uiState.value.isPaused)
     }
 
+    @Test
+    fun repeatedStartOrResumeCallsAdvanceOnlySingleTimerProgression() = runTest(testDispatcher) {
+        var nowMs = 3_000_000L
+        val vm = FocusTimerViewModel(SavedStateHandle()) { nowMs }
+        vm.reset(60)
+
+        repeat(5) {
+            vm.startOrResume()
+        }
+        assertTrue(vm.uiState.value.isRunning)
+
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertEquals(56, vm.uiState.value.remainingSeconds)
+
+        vm.startOrResume()
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(53, vm.uiState.value.remainingSeconds)
+        vm.pause()
+    }
+
+    @Test
+    fun rapidToggleTapsAreDebouncedWithinCooldownWindow() = runTest(testDispatcher) {
+        var nowMs = 4_000_000L
+        val vm = FocusTimerViewModel(SavedStateHandle()) { nowMs }
+        vm.reset(120)
+
+        // First tap starts the timer
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        // Rapid double-taps inside TOGGLE_DEBOUNCE_MS are ignored
+        nowMs += 50L
+        vm.onToggleClick()
+        nowMs += 100L
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(117, vm.uiState.value.remainingSeconds)
+
+        // Tap after cooldown pauses cleanly
+        nowMs += FocusTimerViewModel.TOGGLE_DEBOUNCE_MS
+        vm.onToggleClick()
+        assertFalse(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.isPaused)
+
+        // Rapid tap immediately after pause is ignored
+        nowMs += 50L
+        vm.onToggleClick()
+        assertFalse(vm.uiState.value.isRunning)
+        assertTrue(vm.uiState.value.isPaused)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(117, vm.uiState.value.remainingSeconds)
+
+        // Tap after cooldown resumes cleanly
+        nowMs += FocusTimerViewModel.TOGGLE_DEBOUNCE_MS
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(115, vm.uiState.value.remainingSeconds)
+        vm.pause()
+    }
+
+    @Test
+    fun startOrResumeIsIgnoredWhenRemainingSecondsIsZero() = runTest(testDispatcher) {
+        val vm = FocusTimerViewModel()
+        vm.reset(0)
+
+        vm.startOrResume()
+        advanceTimeBy(2_000L)
+        runCurrent()
+
+        assertEquals(0, vm.uiState.value.remainingSeconds)
+        assertFalse(vm.uiState.value.isRunning)
+        assertEquals(0, vm.uiState.value.completedSessionsToday)
+    }
+
+    @Test
+    fun resetClearsToggleDebounceSoUserCanRestartImmediately() = runTest(testDispatcher) {
+        var nowMs = 5_000_000L
+        val vm = FocusTimerViewModel(SavedStateHandle()) { nowMs }
+        vm.reset(90)
+
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        vm.reset(90)
+        nowMs += 50L
+        vm.onToggleClick()
+        assertTrue(vm.uiState.value.isRunning)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(88, vm.uiState.value.remainingSeconds)
+        vm.pause()
+    }
+
     private fun snapshotHandle(source: SavedStateHandle): SavedStateHandle {
         return SavedStateHandle(source.keys().associateWith { key -> source.get<Any?>(key) })
     }

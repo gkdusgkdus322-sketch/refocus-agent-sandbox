@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.refocus.timer.FocusTimerViewModel
@@ -34,6 +36,12 @@ fun FocusScreen(
         else -> "Ready"
     }
 
+    val toggleContentDescription = when {
+        state.isRunning -> "Pause focus timer"
+        state.isPaused -> "Resume focus timer"
+        else -> "Start focus timer"
+    }
+
     Column(
         modifier = modifier.padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -45,24 +53,37 @@ fun FocusScreen(
         Text(
             text = formattedTime,
             style = MaterialTheme.typography.displayMedium,
-            modifier = Modifier.testTag("timer_display")
+            modifier = Modifier
+                .testTag("timer_display")
+                .semantics {
+                    contentDescription = "Remaining focus time $formattedTime"
+                }
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                onClick = {
-                    if (state.isRunning) {
-                        viewModel.pause()
-                    } else {
-                        viewModel.startOrResume()
+                onClick = { viewModel.onToggleClick() },
+                enabled = state.isRunning || state.remainingSeconds > 0,
+                modifier = Modifier
+                    .testTag("toggle_timer_button")
+                    .semantics {
+                        contentDescription = toggleContentDescription
                     }
-                },
-                modifier = Modifier.testTag("toggle_timer_button")
             ) {
-                Text(text = if (state.isRunning) "Pause" else "Start Focus")
+                Text(
+                    text = when {
+                        state.isRunning -> "Pause"
+                        state.isPaused -> "Resume"
+                        else -> "Start Focus"
+                    }
+                )
             }
             OutlinedButton(
                 onClick = { viewModel.reset() },
-                modifier = Modifier.testTag("reset_timer_button")
+                modifier = Modifier
+                    .testTag("reset_timer_button")
+                    .semantics {
+                        contentDescription = "Reset focus timer"
+                    }
             ) {
                 Text(text = "Reset")
             }

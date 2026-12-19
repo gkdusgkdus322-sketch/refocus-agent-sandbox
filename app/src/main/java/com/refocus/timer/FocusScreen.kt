@@ -34,8 +34,8 @@ fun FocusScreen(
     FocusScreenContent(
         uiState = uiState,
         onSelectPreset = viewModel::selectPreset,
-        onStartOrResume = viewModel::startOrResume,
-        onPause = viewModel::pause,
+        onStartOrResume = { viewModel.onToggleClick() },
+        onPause = { viewModel.onToggleClick() },
         onReset = { viewModel.reset() },
         modifier = modifier
     )
@@ -72,7 +72,11 @@ fun FocusScreenContent(
             Text(
                 text = formatDuration(uiState.remainingSeconds),
                 style = MaterialTheme.typography.displayLarge,
-                modifier = Modifier.testTag("timer_display")
+                modifier = Modifier
+                    .testTag("timer_display")
+                    .semantics {
+                        contentDescription = "Remaining focus time ${formatDuration(uiState.remainingSeconds)}"
+                    }
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -84,7 +88,11 @@ fun FocusScreenContent(
                 if (uiState.isRunning) {
                     Button(
                         onClick = onPause,
-                        modifier = Modifier.testTag("pause_button")
+                        modifier = Modifier
+                            .testTag("pause_button")
+                            .semantics {
+                                contentDescription = "Pause focus timer"
+                            }
                     ) {
                         Text(text = "Pause")
                     }
@@ -92,7 +100,15 @@ fun FocusScreenContent(
                     Button(
                         onClick = onStartOrResume,
                         enabled = uiState.remainingSeconds > 0,
-                        modifier = Modifier.testTag("start_button")
+                        modifier = Modifier
+                            .testTag("start_button")
+                            .semantics {
+                                contentDescription = if (uiState.isPaused) {
+                                    "Resume focus timer"
+                                } else {
+                                    "Start focus timer"
+                                }
+                            }
                     ) {
                         Text(text = if (uiState.isPaused) "Resume" else "Start")
                     }
@@ -100,7 +116,11 @@ fun FocusScreenContent(
 
                 OutlinedButton(
                     onClick = onReset,
-                    modifier = Modifier.testTag("reset_button")
+                    modifier = Modifier
+                        .testTag("reset_button")
+                        .semantics {
+                            contentDescription = "Reset focus timer"
+                        }
                 ) {
                     Text(text = "Reset")
                 }
